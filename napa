@@ -1,0 +1,780 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+const ENTRY_TYPES = [
+  { id: "putt", label: "Sink a Putt", icon: "⛳", entries: 1, color: "#2ecc71" },
+  { id: "streak", label: "3 Putts in a Row!", icon: "🔥", entries: 5, color: "#e67e22", bonus: "🎁 Free Sleeve of Titleist Balls!" },
+  { id: "demo", label: "Live Demo", icon: "🖥️", entries: 10, color: "#3498db" },
+  { id: "meeting", label: "Post-Conference Meeting", icon: "📅", entries: 10, color: "#9b59b6" },
+  { id: "showup", label: "Show Up for Drawing", icon: "🎟️", entries: 10, color: "#e74c3c" },
+];
+
+const PRIZES = [
+  { id: "daily", label: "Daily Drawing", prize: "$100 GolfNow / Gift Card", icon: "💵" },
+  { id: "grand", label: "Grand Prize", prize: "Scotty Cameron Putter!", icon: "🏆" },
+];
+
+function ConfettiBurst({ trigger }) {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    if (!trigger) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    canvas.width = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+    const particles = Array.from({ length: 120 }, () => ({
+      x: canvas.width / 2 + (Math.random() - 0.5) * 200,
+      y: canvas.height * 0.4,
+      vx: (Math.random() - 0.5) * 18,
+      vy: (Math.random() - 0.9) * 16,
+      size: Math.random() * 8 + 3,
+      color: ["#2ecc71", "#e67e22", "#3498db", "#e74c3c", "#f1c40f", "#9b59b6", "#FFD700"][Math.floor(Math.random() * 7)],
+      life: 1,
+      rotation: Math.random() * 360,
+      rotSpeed: (Math.random() - 0.5) * 15,
+      shape: Math.random() > 0.5 ? "rect" : "circle",
+    }));
+    let frame;
+    const animate = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let alive = false;
+      particles.forEach((p) => {
+        if (p.life <= 0) return;
+        alive = true;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.25;
+        p.vx *= 0.99;
+        p.life -= 0.01;
+        p.rotation += p.rotSpeed;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate((p.rotation * Math.PI) / 180);
+        ctx.globalAlpha = Math.min(p.life * 1.5, 1);
+        ctx.fillStyle = p.color;
+        if (p.shape === "circle") {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+        }
+        ctx.restore();
+      });
+      if (alive) frame = requestAnimationFrame(animate);
+    };
+    animate();
+    return () => cancelAnimationFrame(frame);
+  }, [trigger]);
+  return (
+    <canvas ref={canvasRef} style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 50 }} />
+  );
+}
+
+function WinnerWheel({ participants, getEntries, onWinner, onClose, selectedPrize }) {
+  const [phase, setPhase] = useState("ready");
+  const [displayName, setDisplayName] = useState("");
+  const [winner, setWinner] = useState(null);
+  const [confettiTrigger, setConfettiTrigger] = useState(0);
+  const timeoutRef = useRef(null);
+
+  const pickWeightedWinner = useCallback(() => {
+    const pool = [];
+    participants.forEach((p) => {
+      const entries = getEntries(p);
+      for (let i = 0; i < entries; i++) pool.push(p);
+    });
+    if (pool.length === 0) return null;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }, [participants, getEntries]);
+
+  const startSpin = () => {
+    if (participants.length === 0) return;
+    setPhase("spinning");
+    setWinner(null);
+
+    const chosen = pickWeightedWinner();
+    if (!chosen) return;
+
+    const names = participants.map((p) => p.name);
+    let tick = 0;
+    const totalTicks = 35 + Math.floor(Math.random() * 15);
+
+    const spin = () => {
+      tick++;
+      const progress = tick / totalTicks;
+      const delay = 60 + progress * progress * 400;
+
+      if (tick < totalTicks) {
+        setDisplayName(names[Math.floor(Math.random() * names.length)]);
+        timeoutRef.current = setTimeout(spin, delay);
+      } else {
+        setDisplayName(chosen.name);
+        setWinner(chosen);
+        setPhase("winner");
+        setConfettiTrigger((c) => c + 1);
+        onWinner(chosen);
+      }
+    };
+    spin();
+  };
+
+  useEffect(() => {
+    return () => clearTimeout(timeoutRef.current);
+  }, []);
+
+  const prize = PRIZES.find((p) => p.id === selectedPrize);
+
+  return (
+    <div
+      style={{
+        position: "fixed", inset: 0, background: "rgba(0,0,0,0.85)", backdropFilter: "blur(12px)",
+        zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center",
+        animation: "fadeIn 0.3s ease-out",
+      }}
+      onClick={(e) => e.target === e.currentTarget && phase !== "spinning" && onClose()}
+    >
+      <style>{`
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes scaleIn { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        @keyframes winnerGlow { 0%, 100% { box-shadow: 0 0 30px rgba(241,196,15,0.3), 0 0 60px rgba(241,196,15,0.1); } 50% { box-shadow: 0 0 50px rgba(241,196,15,0.5), 0 0 100px rgba(241,196,15,0.2); } }
+        @keyframes nameFlash { 0%, 100% { color: #f1c40f; } 50% { color: #fff; } }
+        @keyframes trophy { 0%, 100% { transform: rotate(-5deg) scale(1); } 50% { transform: rotate(5deg) scale(1.1); } }
+        @keyframes spotlight { 0% { opacity: 0.3; } 50% { opacity: 0.6; } 100% { opacity: 0.3; } }
+        @keyframes drumroll { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+      `}</style>
+
+      <ConfettiBurst trigger={confettiTrigger} />
+
+      {phase === "winner" && (
+        <div style={{
+          position: "absolute", top: "-20%", left: "50%", transform: "translateX(-50%)",
+          width: "60%", height: "120%",
+          background: "radial-gradient(ellipse at center top, rgba(241,196,15,0.15) 0%, transparent 60%)",
+          animation: "spotlight 2s ease-in-out infinite", pointerEvents: "none",
+        }} />
+      )}
+
+      <div style={{
+        background: "linear-gradient(160deg, #132743, #1a3a2a)",
+        border: phase === "winner" ? "2px solid rgba(241,196,15,0.4)" : "1px solid rgba(46,204,113,0.2)",
+        borderRadius: 24, padding: "40px 48px", maxWidth: 500, width: "90%", textAlign: "center",
+        position: "relative",
+        animation: phase === "winner" ? "scaleIn 0.5s ease-out, winnerGlow 2s ease-in-out infinite" : "scaleIn 0.3s ease-out",
+      }}>
+        {phase !== "spinning" && (
+          <button onClick={onClose} style={{
+            position: "absolute", top: 16, right: 16, width: 32, height: 32, borderRadius: "50%",
+            border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.05)",
+            color: "rgba(232,240,232,0.5)", fontSize: "1rem", cursor: "pointer",
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}>✕</button>
+        )}
+
+        <div style={{
+          display: "inline-block", padding: "6px 20px", borderRadius: 20,
+          background: "rgba(241,196,15,0.12)", border: "1px solid rgba(241,196,15,0.25)",
+          fontSize: "0.8rem", fontWeight: 700, color: "#f1c40f", marginBottom: 20,
+          letterSpacing: 1, textTransform: "uppercase",
+        }}>
+          {prize?.icon} {prize?.label}: {prize?.prize}
+        </div>
+
+        {phase === "ready" && (
+          <>
+            <div style={{ fontSize: "3.5rem", marginBottom: 16 }}>🎰</div>
+            <h2 style={{ fontSize: "1.6rem", fontWeight: 800, margin: "0 0 8px", color: "#e8f0e8" }}>Ready to Draw?</h2>
+            <p style={{ color: "rgba(232,240,232,0.5)", margin: "0 0 8px", fontSize: "0.9rem" }}>
+              {participants.length} players · {participants.reduce((s, p) => s + getEntries(p), 0)} total entries
+            </p>
+            <p style={{ color: "rgba(232,240,232,0.35)", margin: "0 0 28px", fontSize: "0.78rem" }}>
+              More entries = higher chance of winning
+            </p>
+
+            <div style={{ marginBottom: 24, maxHeight: 160, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
+              {[...participants].sort((a, b) => getEntries(b) - getEntries(a)).map((p) => {
+                const entries = getEntries(p);
+                const total = participants.reduce((s, pp) => s + getEntries(pp), 0);
+                const pct = total > 0 ? ((entries / total) * 100).toFixed(1) : 0;
+                return (
+                  <div key={p.id} style={{
+                    display: "flex", alignItems: "center", gap: 10, padding: "6px 14px",
+                    borderRadius: 10, background: "rgba(255,255,255,0.03)", fontSize: "0.85rem",
+                  }}>
+                    <span style={{ flex: 1, textAlign: "left", color: "rgba(232,240,232,0.7)" }}>{p.name}</span>
+                    <span style={{ color: "#2ecc71", fontWeight: 700, fontSize: "0.8rem" }}>{entries} entries</span>
+                    <span style={{ color: "rgba(232,240,232,0.4)", fontWeight: 600, fontSize: "0.75rem", minWidth: 45, textAlign: "right" }}>{pct}%</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              onClick={startSpin}
+              disabled={participants.length === 0}
+              style={{
+                padding: "16px 48px", borderRadius: 16, border: "none",
+                background: participants.length > 0 ? "linear-gradient(135deg, #f1c40f, #e67e22)" : "rgba(255,255,255,0.1)",
+                color: participants.length > 0 ? "#1a1a2e" : "rgba(232,240,232,0.3)",
+                fontWeight: 800, fontSize: "1.1rem", cursor: participants.length > 0 ? "pointer" : "default",
+                boxShadow: participants.length > 0 ? "0 6px 24px rgba(241,196,15,0.3)" : "none",
+                transition: "all 0.2s", letterSpacing: 1,
+              }}
+              onMouseEnter={(e) => { if (participants.length > 0) e.target.style.transform = "translateY(-2px) scale(1.03)"; }}
+              onMouseLeave={(e) => { e.target.style.transform = ""; }}
+            >
+              🎲 DRAW WINNER
+            </button>
+          </>
+        )}
+
+        {phase === "spinning" && (
+          <>
+            <div style={{ fontSize: "2rem", marginBottom: 12, animation: "drumroll 0.1s linear infinite" }}>🥁</div>
+            <div style={{ fontSize: "0.8rem", textTransform: "uppercase", letterSpacing: 4, color: "rgba(241,196,15,0.6)", marginBottom: 20, fontWeight: 700 }}>
+              Selecting winner...
+            </div>
+            <div style={{
+              fontSize: "clamp(1.8rem, 6vw, 2.8rem)", fontWeight: 800, color: "#e8f0e8",
+              padding: "20px 0", minHeight: 80, display: "flex", alignItems: "center", justifyContent: "center",
+              borderTop: "1px solid rgba(241,196,15,0.15)", borderBottom: "1px solid rgba(241,196,15,0.15)",
+              background: "rgba(241,196,15,0.03)",
+            }}>
+              {displayName}
+            </div>
+            <div style={{ marginTop: 16, fontSize: "0.8rem", color: "rgba(232,240,232,0.3)" }}>Hold tight...</div>
+          </>
+        )}
+
+        {phase === "winner" && winner && (
+          <>
+            <div style={{ fontSize: "3.5rem", marginBottom: 8, animation: "trophy 1s ease-in-out infinite" }}>🏆</div>
+            <div style={{ fontSize: "0.8rem", textTransform: "uppercase", letterSpacing: 4, color: "#2ecc71", marginBottom: 12, fontWeight: 700 }}>Winner!</div>
+            <div style={{
+              fontSize: "clamp(2rem, 7vw, 3rem)", fontWeight: 900,
+              animation: "nameFlash 1.5s ease-in-out infinite", marginBottom: 8, lineHeight: 1.2,
+            }}>
+              {winner.name}
+            </div>
+            <div style={{ fontSize: "0.9rem", color: "rgba(232,240,232,0.5)", marginBottom: 6 }}>
+              with <strong style={{ color: "#2ecc71" }}>{getEntries(winner)} entries</strong>
+            </div>
+            <div style={{
+              display: "inline-block", padding: "8px 20px", borderRadius: 12,
+              background: "rgba(241,196,15,0.1)", border: "1px solid rgba(241,196,15,0.2)",
+              fontSize: "1rem", fontWeight: 700, color: "#f1c40f", marginBottom: 24,
+            }}>
+              {prize?.icon} Wins: {prize?.prize}
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+              <button
+                onClick={() => { setPhase("ready"); setWinner(null); setDisplayName(""); }}
+                style={{
+                  padding: "12px 28px", borderRadius: 12, border: "1px solid rgba(46,204,113,0.3)",
+                  background: "rgba(46,204,113,0.1)", color: "#2ecc71", fontWeight: 700,
+                  fontSize: "0.9rem", cursor: "pointer", transition: "all 0.2s",
+                }}
+              >🔄 Draw Again</button>
+              <button onClick={onClose} style={{
+                padding: "12px 28px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.1)",
+                background: "rgba(255,255,255,0.05)", color: "rgba(232,240,232,0.7)", fontWeight: 700,
+                fontSize: "0.9rem", cursor: "pointer", transition: "all 0.2s",
+              }}>Close</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function GolfBallSpinner() {
+  return <div style={{ display: "inline-block", animation: "spin 2s linear infinite", fontSize: "1.4rem" }}>🏌️</div>;
+}
+
+export default function RaffleTracker() {
+  const [participants, setParticipants] = useState([
+    { id: 1, name: "Jordan Smith", actions: [{ type: "putt", ts: Date.now() - 50000 }, { type: "demo", ts: Date.now() - 30000 }] },
+    { id: 2, name: "Alex Rivera", actions: [{ type: "putt", ts: Date.now() - 40000 }, { type: "putt", ts: Date.now() - 35000 }, { type: "putt", ts: Date.now() - 34000 }, { type: "streak", ts: Date.now() - 34000 }, { type: "meeting", ts: Date.now() - 20000 }] },
+    { id: 3, name: "Casey Johnson", actions: [{ type: "demo", ts: Date.now() - 60000 }, { type: "showup", ts: Date.now() - 10000 }] },
+  ]);
+  const [newName, setNewName] = useState("");
+  const [selectedParticipant, setSelectedParticipant] = useState(null);
+  const [confettiTrigger, setConfettiTrigger] = useState(0);
+  const [view, setView] = useState("leaderboard");
+  const [toast, setToast] = useState(null);
+  const [animatingId, setAnimatingId] = useState(null);
+  const [showDrawing, setShowDrawing] = useState(false);
+  const [selectedPrize, setSelectedPrize] = useState("daily");
+  const [pastWinners, setPastWinners] = useState([]);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2500);
+  };
+
+  const getEntries = useCallback((participant) =>
+    participant.actions.reduce((sum, a) => {
+      const type = ENTRY_TYPES.find((t) => t.id === a.type);
+      return sum + (type ? type.entries : 0);
+    }, 0), []);
+
+  const sorted = [...participants].sort((a, b) => getEntries(b) - getEntries(a));
+  const totalEntries = participants.reduce((s, p) => s + getEntries(p), 0);
+
+  const addParticipant = () => {
+    const name = newName.trim();
+    if (!name) return;
+    if (participants.find((p) => p.name.toLowerCase() === name.toLowerCase())) {
+      showToast("⚠️ That name's already on the board!");
+      return;
+    }
+    setParticipants((prev) => [...prev, { id: Date.now(), name, actions: [] }]);
+    setNewName("");
+    showToast(`🎉 ${name} is in the game!`);
+    setConfettiTrigger((c) => c + 1);
+  };
+
+  const addAction = (participantId, typeId) => {
+    setParticipants((prev) =>
+      prev.map((p) =>
+        p.id === participantId ? { ...p, actions: [...p.actions, { type: typeId, ts: Date.now() }] } : p
+      )
+    );
+    const type = ENTRY_TYPES.find((t) => t.id === typeId);
+    const person = participants.find((p) => p.id === participantId);
+    setAnimatingId(`${participantId}-${typeId}`);
+    setTimeout(() => setAnimatingId(null), 600);
+    if (typeId === "streak") setConfettiTrigger((c) => c + 1);
+    showToast(`${type.icon} +${type.entries} entries for ${person?.name}!`);
+  };
+
+  const removeParticipant = (id) => {
+    setParticipants((prev) => prev.filter((p) => p.id !== id));
+    if (selectedParticipant === id) setSelectedParticipant(null);
+    showToast("🗑️ Participant removed");
+  };
+
+  const handleWinner = (winner) => {
+    const prize = PRIZES.find((p) => p.id === selectedPrize);
+    setPastWinners((prev) => [...prev, { name: winner.name, prize: prize?.prize, icon: prize?.icon, time: new Date().toLocaleTimeString() }]);
+    setConfettiTrigger((c) => c + 1);
+  };
+
+  const selectedPerson = participants.find((p) => p.id === selectedParticipant);
+  const medalColors = ["#FFD700", "#C0C0C0", "#CD7F32"];
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      background: "linear-gradient(160deg, #0a1628 0%, #132743 40%, #1a3a2a 70%, #0d2818 100%)",
+      fontFamily: "'Segoe UI', 'Helvetica Neue', sans-serif",
+      color: "#e8f0e8", position: "relative", overflow: "hidden",
+    }}>
+      <style>{`
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+        @keyframes glow { 0%, 100% { box-shadow: 0 0 8px rgba(46,204,113,0.3); } 50% { box-shadow: 0 0 20px rgba(46,204,113,0.6); } }
+        @keyframes toastIn { from { opacity: 0; transform: translateY(-20px) scale(0.9); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @keyframes popIn { from { transform: scale(0.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+        @keyframes drawPulse { 0%, 100% { box-shadow: 0 4px 20px rgba(241,196,15,0.3); } 50% { box-shadow: 0 4px 30px rgba(241,196,15,0.5); } }
+        .entry-btn:hover { transform: translateY(-2px) scale(1.03); filter: brightness(1.15); }
+        .entry-btn:active { transform: scale(0.97); }
+        .row-hover:hover { background: rgba(46,204,113,0.06) !important; }
+        .tab-btn { transition: all 0.2s; cursor: pointer; border: none; padding: 10px 22px; border-radius: 30px; font-size: 0.9rem; font-weight: 600; }
+        .tab-btn:hover { transform: translateY(-1px); }
+        .remove-btn { opacity: 0; transition: opacity 0.2s; }
+        .row-hover:hover .remove-btn { opacity: 1; }
+        input::placeholder { color: rgba(232,240,232,0.35); }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(46,204,113,0.3); border-radius: 3px; }
+      `}</style>
+
+      <ConfettiBurst trigger={confettiTrigger} />
+
+      {showDrawing && (
+        <WinnerWheel
+          participants={participants}
+          getEntries={getEntries}
+          onWinner={handleWinner}
+          onClose={() => setShowDrawing(false)}
+          selectedPrize={selectedPrize}
+        />
+      )}
+
+      <div style={{ position: "absolute", top: -100, right: -100, width: 400, height: 400, borderRadius: "50%", background: "radial-gradient(circle, rgba(46,204,113,0.08) 0%, transparent 70%)", pointerEvents: "none" }} />
+      <div style={{ position: "absolute", bottom: -150, left: -100, width: 500, height: 500, borderRadius: "50%", background: "radial-gradient(circle, rgba(52,152,219,0.06) 0%, transparent 70%)", pointerEvents: "none" }} />
+
+      {toast && (
+        <div style={{
+          position: "fixed", top: 24, left: "50%", transform: "translateX(-50%)",
+          background: "linear-gradient(135deg, #1a3a2a, #234d38)", border: "1px solid rgba(46,204,113,0.4)",
+          color: "#e8f0e8", padding: "12px 28px", borderRadius: 16, fontSize: "0.95rem", fontWeight: 600,
+          zIndex: 100, animation: "toastIn 0.3s ease-out", boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
+        }}>{toast}</div>
+      )}
+
+      {/* Header */}
+      <div style={{ textAlign: "center", padding: "36px 20px 20px" }}>
+        <div style={{ fontSize: "0.8rem", letterSpacing: 6, textTransform: "uppercase", color: "#2ecc71", marginBottom: 8, fontWeight: 700 }}>
+          ⛳ The Green Jacket Raffle ⛳
+        </div>
+        <h1 style={{
+          fontSize: "clamp(1.8rem, 5vw, 2.8rem)", fontWeight: 800, margin: 0,
+          background: "linear-gradient(135deg, #2ecc71 0%, #f1c40f 50%, #e67e22 100%)",
+          backgroundSize: "200% auto", animation: "shimmer 4s linear infinite",
+          WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", letterSpacing: -1,
+        }}>Raffle Entry Tracker</h1>
+        <p style={{ color: "rgba(232,240,232,0.5)", margin: "8px 0 0", fontSize: "0.85rem" }}>
+          Sink putts. Win prizes. Glory awaits.
+        </p>
+      </div>
+
+      {/* Stats */}
+      <div style={{ display: "flex", justifyContent: "center", gap: 12, padding: "0 20px 20px", flexWrap: "wrap" }}>
+        {[
+          { label: "Players", value: participants.length, icon: "👥" },
+          { label: "Total Entries", value: totalEntries, icon: "🎫" },
+          { label: "Putts Sunk", value: participants.reduce((s, p) => s + p.actions.filter((a) => a.type === "putt").length, 0), icon: "⛳" },
+        ].map((stat, i) => (
+          <div key={i} style={{
+            background: "rgba(255,255,255,0.04)", border: "1px solid rgba(46,204,113,0.15)",
+            borderRadius: 16, padding: "14px 24px", textAlign: "center", minWidth: 110,
+          }}>
+            <div style={{ fontSize: "1.4rem" }}>{stat.icon}</div>
+            <div style={{ fontSize: "1.5rem", fontWeight: 800, color: "#2ecc71" }}>{stat.value}</div>
+            <div style={{ fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: 2, color: "rgba(232,240,232,0.45)", fontWeight: 600 }}>{stat.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* DRAW WINNER */}
+      <div style={{ textAlign: "center", padding: "0 20px 20px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, flexWrap: "wrap" }}>
+          <select
+            value={selectedPrize}
+            onChange={(e) => setSelectedPrize(e.target.value)}
+            style={{
+              padding: "12px 18px", borderRadius: 12, border: "1px solid rgba(241,196,15,0.2)",
+              background: "rgba(241,196,15,0.08)", color: "#f1c40f", fontWeight: 600,
+              fontSize: "0.85rem", cursor: "pointer", outline: "none",
+            }}
+          >
+            {PRIZES.map((p) => (
+              <option key={p.id} value={p.id} style={{ background: "#132743" }}>
+                {p.icon} {p.label}: {p.prize}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => setShowDrawing(true)}
+            disabled={participants.length === 0}
+            style={{
+              padding: "14px 36px", borderRadius: 14, border: "none",
+              background: participants.length > 0 ? "linear-gradient(135deg, #f1c40f, #e67e22)" : "rgba(255,255,255,0.1)",
+              color: participants.length > 0 ? "#1a1a2e" : "rgba(232,240,232,0.3)",
+              fontWeight: 800, fontSize: "1rem", cursor: participants.length > 0 ? "pointer" : "default",
+              animation: participants.length > 0 ? "drawPulse 2s ease-in-out infinite" : "none",
+              transition: "all 0.2s", letterSpacing: 1,
+            }}
+            onMouseEnter={(e) => { if (participants.length > 0) e.target.style.transform = "translateY(-2px) scale(1.05)"; }}
+            onMouseLeave={(e) => { e.target.style.transform = ""; }}
+          >🎰 DRAW WINNER</button>
+        </div>
+      </div>
+
+      {/* Past Winners */}
+      {pastWinners.length > 0 && (
+        <div style={{ maxWidth: 700, margin: "0 auto 16px", padding: "0 20px" }}>
+          <div style={{
+            background: "rgba(241,196,15,0.05)", border: "1px solid rgba(241,196,15,0.12)",
+            borderRadius: 14, padding: "12px 18px",
+          }}>
+            <div style={{ fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: 2, color: "rgba(241,196,15,0.5)", fontWeight: 700, marginBottom: 8 }}>
+              🏆 Past Winners
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {pastWinners.map((w, i) => (
+                <div key={i} style={{
+                  padding: "6px 14px", borderRadius: 10, background: "rgba(241,196,15,0.08)",
+                  border: "1px solid rgba(241,196,15,0.15)", fontSize: "0.82rem",
+                }}>
+                  <span style={{ fontWeight: 700, color: "#f1c40f" }}>{w.name}</span>
+                  <span style={{ color: "rgba(232,240,232,0.4)", margin: "0 6px" }}>·</span>
+                  <span style={{ color: "rgba(232,240,232,0.5)" }}>{w.icon} {w.prize}</span>
+                  <span style={{ color: "rgba(232,240,232,0.25)", marginLeft: 6, fontSize: "0.7rem" }}>{w.time}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Prize Banner */}
+      <div style={{
+        margin: "0 20px 20px", maxWidth: 700, marginLeft: "auto", marginRight: "auto",
+        background: "linear-gradient(135deg, rgba(241,196,15,0.1), rgba(230,126,34,0.08))",
+        border: "1px solid rgba(241,196,15,0.2)", borderRadius: 16, padding: "16px 20px",
+        display: "flex", justifyContent: "center", gap: 32, flexWrap: "wrap",
+      }}>
+        {PRIZES.map((p, i) => (
+          <div key={i} style={{ textAlign: "center" }}>
+            <div style={{ fontSize: "1.6rem", animation: "float 3s ease-in-out infinite", animationDelay: `${i * 0.5}s` }}>{p.icon}</div>
+            <div style={{ fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: 2, color: "rgba(241,196,15,0.7)", fontWeight: 700 }}>{p.label}</div>
+            <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#f1c40f" }}>{p.prize}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ maxWidth: 700, margin: "0 auto", padding: "0 20px 40px" }}>
+        {/* Add Participant */}
+        <div style={{ display: "flex", gap: 10, marginBottom: 24 }}>
+          <input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && addParticipant()}
+            placeholder="Enter player name..."
+            style={{
+              flex: 1, padding: "14px 20px", borderRadius: 14,
+              border: "1px solid rgba(46,204,113,0.2)", background: "rgba(255,255,255,0.05)",
+              color: "#e8f0e8", fontSize: "0.95rem", outline: "none", transition: "border-color 0.2s, box-shadow 0.2s",
+            }}
+            onFocus={(e) => { e.target.style.borderColor = "rgba(46,204,113,0.5)"; e.target.style.boxShadow = "0 0 16px rgba(46,204,113,0.15)"; }}
+            onBlur={(e) => { e.target.style.borderColor = "rgba(46,204,113,0.2)"; e.target.style.boxShadow = "none"; }}
+          />
+          <button
+            onClick={addParticipant}
+            style={{
+              padding: "14px 28px", borderRadius: 14, border: "none",
+              background: "linear-gradient(135deg, #2ecc71, #27ae60)", color: "#fff",
+              fontWeight: 700, fontSize: "0.95rem", cursor: "pointer", transition: "all 0.2s",
+              boxShadow: "0 4px 16px rgba(46,204,113,0.3)", whiteSpace: "nowrap",
+            }}
+            onMouseEnter={(e) => { e.target.style.transform = "translateY(-2px)"; }}
+            onMouseLeave={(e) => { e.target.style.transform = ""; }}
+          >+ Add Player</button>
+        </div>
+
+        {/* Tabs */}
+        <div style={{ display: "flex", gap: 8, marginBottom: 20, justifyContent: "center", flexWrap: "wrap" }}>
+          {[
+            { id: "leaderboard", label: "🏆 Leaderboard" },
+            { id: "actions", label: "⛳ Add Entries" },
+            { id: "rules", label: "📋 Rules" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              className="tab-btn"
+              onClick={() => { setView(tab.id); if (tab.id !== "actions") setSelectedParticipant(null); }}
+              style={{
+                background: view === tab.id ? "linear-gradient(135deg, #2ecc71, #27ae60)" : "rgba(255,255,255,0.05)",
+                color: view === tab.id ? "#fff" : "rgba(232,240,232,0.6)",
+                boxShadow: view === tab.id ? "0 4px 16px rgba(46,204,113,0.3)" : "none",
+              }}
+            >{tab.label}</button>
+          ))}
+        </div>
+
+        {/* Leaderboard */}
+        {view === "leaderboard" && (
+          <div style={{ animation: "slideUp 0.3s ease-out" }}>
+            {sorted.length === 0 ? (
+              <div style={{ textAlign: "center", padding: 60, color: "rgba(232,240,232,0.35)" }}>
+                <div style={{ fontSize: "3rem", marginBottom: 12 }}>🏌️</div>
+                <div style={{ fontSize: "1.1rem" }}>No players yet — add someone to get started!</div>
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {sorted.map((p, i) => {
+                  const entries = getEntries(p);
+                  const maxEntries = Math.max(...sorted.map(getEntries), 1);
+                  const pct = (entries / maxEntries) * 100;
+                  return (
+                    <div key={p.id} className="row-hover" onClick={() => { setSelectedParticipant(p.id); setView("actions"); }}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 14, padding: "14px 18px",
+                        borderRadius: 14, background: "rgba(255,255,255,0.03)",
+                        border: "1px solid rgba(46,204,113,0.08)", cursor: "pointer",
+                        transition: "all 0.2s", position: "relative",
+                        animation: "slideUp 0.3s ease-out", animationDelay: `${i * 0.05}s`, animationFillMode: "both",
+                      }}>
+                      <div style={{
+                        width: 36, height: 36, borderRadius: "50%",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        fontWeight: 800, fontSize: i < 3 ? "1.1rem" : "0.9rem",
+                        background: i < 3 ? `linear-gradient(135deg, ${medalColors[i]}, ${medalColors[i]}88)` : "rgba(255,255,255,0.08)",
+                        color: i < 3 ? "#1a1a2e" : "rgba(232,240,232,0.5)", flexShrink: 0,
+                        boxShadow: i < 3 ? `0 2px 10px ${medalColors[i]}44` : "none",
+                      }}>{i + 1}</div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: "1rem", marginBottom: 4 }}>{p.name}</div>
+                        <div style={{ position: "relative", height: 6, borderRadius: 3, background: "rgba(255,255,255,0.06)", overflow: "hidden" }}>
+                          <div style={{
+                            position: "absolute", left: 0, top: 0, height: "100%", width: `${pct}%`, borderRadius: 3,
+                            background: i === 0 ? "linear-gradient(90deg, #2ecc71, #f1c40f)" : "linear-gradient(90deg, #2ecc71, #27ae60)",
+                            transition: "width 0.6s ease-out",
+                          }} />
+                        </div>
+                        <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                          {ENTRY_TYPES.map((t) => {
+                            const count = p.actions.filter((a) => a.type === t.id).length;
+                            if (!count) return null;
+                            return (
+                              <span key={t.id} style={{
+                                fontSize: "0.7rem", padding: "2px 8px", borderRadius: 8,
+                                background: `${t.color}18`, color: t.color, fontWeight: 600,
+                              }}>{t.icon} {count}</span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <div style={{ fontSize: "1.5rem", fontWeight: 800, color: "#2ecc71" }}>{entries}</div>
+                        <div style={{ fontSize: "0.65rem", textTransform: "uppercase", letterSpacing: 1, color: "rgba(232,240,232,0.35)" }}>entries</div>
+                      </div>
+                      <button className="remove-btn" onClick={(e) => { e.stopPropagation(); removeParticipant(p.id); }}
+                        style={{
+                          position: "absolute", top: 8, right: 8, width: 22, height: 22, borderRadius: "50%",
+                          border: "none", background: "rgba(231,76,60,0.2)", color: "#e74c3c",
+                          fontSize: "0.7rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                        }}>✕</button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Actions */}
+        {view === "actions" && (
+          <div style={{ animation: "slideUp 0.3s ease-out" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: 8, marginBottom: 20 }}>
+              {participants.map((p) => (
+                <button key={p.id} onClick={() => setSelectedParticipant(p.id)}
+                  style={{
+                    padding: "12px 14px", borderRadius: 12,
+                    border: selectedParticipant === p.id ? "2px solid #2ecc71" : "1px solid rgba(255,255,255,0.08)",
+                    background: selectedParticipant === p.id ? "rgba(46,204,113,0.12)" : "rgba(255,255,255,0.03)",
+                    color: selectedParticipant === p.id ? "#2ecc71" : "rgba(232,240,232,0.7)",
+                    cursor: "pointer", fontWeight: 700, fontSize: "0.85rem", transition: "all 0.2s",
+                    animation: selectedParticipant === p.id ? "glow 2s ease-in-out infinite" : "none",
+                  }}>
+                  {p.name}
+                  <div style={{ fontSize: "0.7rem", fontWeight: 400, marginTop: 2, opacity: 0.6 }}>{getEntries(p)} entries</div>
+                </button>
+              ))}
+            </div>
+
+            {selectedPerson ? (
+              <>
+                <div style={{ textAlign: "center", marginBottom: 16, fontSize: "0.85rem", color: "rgba(232,240,232,0.5)" }}>
+                  Adding entries for <strong style={{ color: "#2ecc71" }}>{selectedPerson.name}</strong>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(145px, 1fr))", gap: 10 }}>
+                  {ENTRY_TYPES.map((type) => {
+                    const isAnimating = animatingId === `${selectedPerson.id}-${type.id}`;
+                    return (
+                      <button key={type.id} className="entry-btn" onClick={() => addAction(selectedPerson.id, type.id)}
+                        style={{
+                          padding: "20px 14px", borderRadius: 16,
+                          border: `1px solid ${type.color}33`,
+                          background: `linear-gradient(160deg, ${type.color}12, ${type.color}06)`,
+                          color: "#e8f0e8", cursor: "pointer", transition: "all 0.2s",
+                          display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
+                          animation: isAnimating ? "popIn 0.4s ease-out" : "none",
+                        }}>
+                        <div style={{ fontSize: "2rem" }}>{type.icon}</div>
+                        <div style={{ fontWeight: 700, fontSize: "0.8rem", lineHeight: 1.3 }}>{type.label}</div>
+                        <div style={{
+                          padding: "4px 12px", borderRadius: 20, background: `${type.color}25`,
+                          color: type.color, fontSize: "0.75rem", fontWeight: 800,
+                        }}>+{type.entries} {type.entries === 1 ? "entry" : "entries"}</div>
+                        {type.bonus && (
+                          <div style={{ fontSize: "0.65rem", color: "#f1c40f", fontWeight: 600, marginTop: 2 }}>{type.bonus}</div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedPerson.actions.length > 0 && (
+                  <div style={{ marginTop: 24 }}>
+                    <div style={{ fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: 2, color: "rgba(232,240,232,0.35)", marginBottom: 10, fontWeight: 700 }}>Activity Log</div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      {[...selectedPerson.actions].reverse().map((a, i) => {
+                        const type = ENTRY_TYPES.find((t) => t.id === a.type);
+                        return (
+                          <div key={i} style={{
+                            display: "flex", alignItems: "center", gap: 10, padding: "8px 14px",
+                            borderRadius: 10, background: "rgba(255,255,255,0.02)", fontSize: "0.85rem",
+                          }}>
+                            <span>{type?.icon}</span>
+                            <span style={{ flex: 1, color: "rgba(232,240,232,0.7)" }}>{type?.label}</span>
+                            <span style={{ color: type?.color, fontWeight: 700 }}>+{type?.entries}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div style={{ textAlign: "center", padding: 40, color: "rgba(232,240,232,0.35)" }}>
+                <GolfBallSpinner />
+                <div style={{ marginTop: 12 }}>Select a player above to add entries</div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Rules */}
+        {view === "rules" && (
+          <div style={{ animation: "slideUp 0.3s ease-out" }}>
+            <div style={{
+              background: "rgba(255,255,255,0.03)", border: "1px solid rgba(46,204,113,0.1)",
+              borderRadius: 16, padding: 24,
+            }}>
+              <div style={{ fontSize: "1.2rem", fontWeight: 800, marginBottom: 20, textAlign: "center" }}>
+                🏌️ How to Earn Raffle Entries
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {ENTRY_TYPES.map((type) => (
+                  <div key={type.id} style={{
+                    display: "flex", alignItems: "center", gap: 14, padding: "14px 18px",
+                    borderRadius: 14, background: `${type.color}08`, border: `1px solid ${type.color}20`,
+                  }}>
+                    <div style={{ fontSize: "1.8rem", width: 44, textAlign: "center" }}>{type.icon}</div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>{type.label}</div>
+                      {type.bonus && <div style={{ fontSize: "0.8rem", color: "#f1c40f", marginTop: 2 }}>{type.bonus}</div>}
+                    </div>
+                    <div style={{
+                      padding: "6px 16px", borderRadius: 20, background: `${type.color}20`,
+                      color: type.color, fontWeight: 800, fontSize: "0.85rem",
+                    }}>+{type.entries}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ marginTop: 24, padding: "16px 20px", borderRadius: 14, background: "rgba(241,196,15,0.06)", border: "1px solid rgba(241,196,15,0.15)" }}>
+                <div style={{ fontWeight: 800, fontSize: "1rem", color: "#f1c40f", marginBottom: 10 }}>🏆 Prizes</div>
+                {PRIZES.map((p, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: i < PRIZES.length - 1 ? 8 : 0 }}>
+                    <span style={{ fontSize: "1.3rem" }}>{p.icon}</span>
+                    <span style={{ fontWeight: 700, color: "rgba(232,240,232,0.8)" }}>{p.label}:</span>
+                    <span style={{ color: "#f1c40f", fontWeight: 600 }}>{p.prize}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
